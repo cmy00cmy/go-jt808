@@ -133,6 +133,9 @@
 
       <div style="margin-top: 16px; display: flex; flex-direction: column; gap: 10px">
         <el-button type="primary" @click="goTrajectory(selectedDevice.phone)">查看历史轨迹回放</el-button>
+        <el-button v-if="auth.hasPerm('geofence:write')" @click="goDrawGeofence(selectedDevice.phone)">
+          在此设备周围绘制围栏
+        </el-button>
         <el-button :disabled="!selectedDevice.online" @click="sendQueryLocation(selectedDevice.phone)">
           点名查询位置 (0x8201)
         </el-button>
@@ -401,6 +404,10 @@ function connectWS() {
 
 function goTrajectory(phone: string) {
   router.push({ path: '/trajectory', query: { phone } })
+}
+
+function goDrawGeofence(phone: string) {
+  router.push({ path: '/geofences', query: { phone } })
 }
 
 async function sendQueryLocation(phone: string) {

@@ -4,11 +4,11 @@
     <div class="gf-list page-card">
       <div class="gf-head">
         <span>电子围栏列表</span>
-        <el-button size="small" type="primary" plain @click="loadFences">刷新</el-button>
+        <el-button size="small" type="primary" plain @click="refreshAll">刷新</el-button>
       </div>
       <el-alert
         v-if="auth.hasPerm('geofence:write')"
-        title="在右侧地图使用多边形或圆形工具绘制围栏后自动弹出保存表单"
+        title="先在右侧选择设备快速定位，再点击「画圆形」或「画多边形」即可围绕设备绘制围栏"
         type="info"
         :closable="false"
         style="margin-bottom: 10px"
@@ -43,7 +43,64 @@
 
     <!-- Right Map -->
     <div class="gf-map-box page-card">
-      <div ref="mapEl" class="gf-map"></div>
+      <div class="gf-toolbar">
+        <div class="gf-toolbar-left">
+          <el-select
+            v-model="selectedJumpPhone"
+            filterable
+            clearable
+            size="small"
+            placeholder="选择设备快速跳转当前位置"
+            style="width: 260px"
+            @change="onSelectJumpDevice"
+          >
+            <el-option
+              v-for="d in deviceList"
+              :key="d.phone"
+              :label="`${d.plate_no || d.alias || d.phone} (${d.phone})`"
+              :value="d.phone"
+            >
+              <div class="dev-opt">
+                <span>{{ d.plate_no || d.alias || d.phone }} ({{ d.phone }})</span>
+                <el-tag
+                  size="small"
+                  :type="!hasValidCoords(d) ? 'info' : d.online ? 'success' : 'warning'"
+                  effect="plain"
+                >
+                  {{ !hasValidCoords(d) ? '无定位' : d.online ? '在线' : '离线' }}
+                </el-tag>
+              </div>
+            </el-option>
+          </el-select>
+
+          <el-button
+            size="small"
+            :disabled="!selectedJumpDevice || !hasValidCoords(selectedJumpDevice)"
+            @click="jumpToDevice(selectedJumpPhone)"
+          >
+            重新定位
+          </el-button>
+
+          <el-button-group v-if="auth.hasPerm('geofence:write')" size="small">
+            <el-button :type="drawShape === 'Circle' ? 'primary' : 'default'" @click="toggleDraw('Circle')">
+              画圆形
+            </el-button>
+            <el-button :type="drawShape === 'Polygon' ? 'primary' : 'default'" @click="toggleDraw('Polygon')">
+              画多边形
+            </el-button>
+          </el-button-group>
+        </div>
+
+        <div class="gf-toolbar-right">
+          <el-checkbox v-model="showDevices" size="small" @change="renderDeviceMarkers">显示设备</el-checkbox>
+          <el-radio-group v-model="mapLayerMode" size="small" @change="onLayerChange">
+            <el-radio-button value="vec">矢量</el-radio-button>
+            <el-radio-button value="img">影像</el-radio-button>
+          </el-radio-group>
+        </div>
+      </div>
+
+      <div ref="mapEl" class="gf-map" :class="{ 'is-drawing': isDrawing }"></div>
     </div>
   </div>
 
@@ -100,28 +157,41 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import L from 'leaflet'
 import '@geoman-io/leaflet-geoman-free'
 import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css'
 import { ElMessage } from 'element-plus'
 import http from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import { createTiandituMap, type TiandituMapController } from '@/composables/useTiandituMap'
+import { createTiandituMap, createVehicleDivIcon, type TiandituMapController } from '@/composables/useTiandituMap'
 import type { DeviceSnapshot, GeofenceItem, OrgNode } from '@/types'
 
+const route = useRoute()
 const auth = useAuthStore()
 const mapEl = ref<HTMLElement | null>(null)
 let mapCtrl: TiandituMapController | null = null
 let fenceLayerGroup: L.LayerGroup | null = null
+let deviceLayerGroup: L.LayerGroup | null = null
 let tempLayer: L.Layer | null = null
 const layerById = new Map<number, L.Layer>()
+const deviceMarkersByPhone = new Map<string, L.Marker>()
 
 const fences = ref<GeofenceItem[]>([])
 const orgTree = ref<OrgNode[]>([])
 const deviceList = ref<DeviceSnapshot[]>([])
+const selectedJumpPhone = ref('')
+const showDevices = ref(true)
+const mapLayerMode = ref<'vec' | 'img'>('vec')
+const isDrawing = ref(false)
+const drawShape = ref<string>('')
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
+
+const selectedJumpDevice = computed(() =>
+  selectedJumpPhone.value ? deviceList.value.find((d) => d.phone === selectedJumpPhone.value) || null : null,
+)
 
 const form = reactive({
   org_id: 1,
@@ -138,9 +208,85 @@ const form = reactive({
   device_ids: [] as number[],
 })
 
+function hasValidCoords(d: DeviceSnapshot | null | undefined): boolean {
+  if (!d || d.last_lng == null || d.last_lat == null) return false
+  return !(d.last_lng === 0 && d.last_lat === 0)
+}
+
+function onLayerChange(mode: 'vec' | 'img') {
+  mapCtrl?.setBaseLayer(mode)
+}
+
+function toggleDraw(shape: 'Circle' | 'Polygon') {
+  const pmMap = mapCtrl?.map as any
+  if (!pmMap?.pm) return
+  if (drawShape.value === shape) {
+    pmMap.pm.disableDraw()
+  } else {
+    pmMap.pm.enableDraw(shape, { snappable: true, snapDistance: 20 })
+  }
+}
+
+function renderDeviceMarkers() {
+  if (!mapCtrl) return
+  if (deviceLayerGroup) {
+    mapCtrl.map.removeLayer(deviceLayerGroup)
+    deviceLayerGroup = null
+  }
+  deviceMarkersByPhone.clear()
+  if (!showDevices.value) return
+
+  deviceLayerGroup = L.layerGroup().addTo(mapCtrl.map)
+  for (const d of deviceList.value) {
+    if (!hasValidCoords(d)) continue
+    const label = d.plate_no || d.alias || d.phone
+    const marker = L.marker([d.last_lat!, d.last_lng!], {
+      icon: createVehicleDivIcon(label, d.online, d.last_alarm_sign > 0, d.last_direction),
+      pmIgnore: true,
+    } as any)
+    marker.bindTooltip(`${label} · ${d.phone} (${d.online ? '在线' : '离线'})`)
+    marker.on('click', () => {
+      if (isDrawing.value) return
+      selectedJumpPhone.value = d.phone
+      jumpToDevice(d.phone, true)
+    })
+    marker.addTo(deviceLayerGroup)
+    deviceMarkersByPhone.set(d.phone, marker)
+  }
+}
+
+function jumpToDevice(phone: string, silent = false) {
+  if (!mapCtrl || !phone) return
+  const dev = deviceList.value.find((d) => d.phone === phone)
+  if (!dev) return
+  if (!hasValidCoords(dev)) {
+    if (!silent) {
+      ElMessage.warning('该设备暂无有效定位坐标')
+    }
+    return
+  }
+  mapCtrl.map.setView([dev.last_lat!, dev.last_lng!], 15)
+  deviceMarkersByPhone.get(phone)?.openTooltip()
+}
+
+function onSelectJumpDevice(phone: string) {
+  if (!phone) return
+  jumpToDevice(phone)
+}
+
+async function loadDevices() {
+  const rtData = (await http.get('/realtime/devices')) as any
+  deviceList.value = rtData?.items || []
+  renderDeviceMarkers()
+}
+
 async function loadFences() {
   fences.value = (await http.get('/geofences')) as GeofenceItem[]
   renderFences()
+}
+
+async function refreshAll() {
+  await Promise.all([loadFences(), loadDevices()])
 }
 
 function renderFences() {
@@ -259,6 +405,10 @@ onMounted(async () => {
         removalMode: false,
         rotateMode: false,
       })
+      mapCtrl.map.on('pm:globaldrawmodetoggled', (e: any) => {
+        isDrawing.value = Boolean(e.enabled)
+        drawShape.value = e.enabled ? (e.shape || '') : ''
+      })
       mapCtrl.map.on('pm:create', (e: any) => {
         if (tempLayer && mapCtrl) mapCtrl.map.removeLayer(tempLayer)
         tempLayer = e.layer
@@ -269,7 +419,10 @@ onMounted(async () => {
         form.bind_scope = 'org'
         form.enabled = true
         form.remark = ''
-        form.device_ids = []
+        const matchedDev = selectedJumpPhone.value
+          ? deviceList.value.find((d) => d.phone === selectedJumpPhone.value)
+          : undefined
+        form.device_ids = matchedDev ? [matchedDev.id] : []
 
         if (e.shape === 'Circle') {
           const ll = e.layer.getLatLng()
@@ -285,8 +438,24 @@ onMounted(async () => {
         dialogVisible.value = true
       })
     }
+    renderDeviceMarkers()
   }
+
   await loadFences()
+
+  const queryPhone = typeof route.query.phone === 'string' ? route.query.phone.trim() : ''
+  if (queryPhone && deviceList.value.some((d) => d.phone === queryPhone)) {
+    selectedJumpPhone.value = queryPhone
+    jumpToDevice(queryPhone)
+  } else if (fences.value.length === 0) {
+    const firstLocated =
+      deviceList.value.find((d) => d.online && hasValidCoords(d)) ||
+      deviceList.value.find((d) => hasValidCoords(d))
+    if (firstLocated) {
+      selectedJumpPhone.value = firstLocated.phone
+      jumpToDevice(firstLocated.phone, true)
+    }
+  }
 })
 
 onBeforeUnmount(() => {
@@ -316,10 +485,36 @@ onBeforeUnmount(() => {
 .gf-map-box {
   padding: 10px;
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gf-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gf-toolbar-left,
+.gf-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dev-opt {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
 }
 .gf-map {
   flex: 1;
   border-radius: 8px;
   overflow: hidden;
+}
+:deep(.gf-map.is-drawing .vehicle-marker-wrap) {
+  pointer-events: none !important;
 }
 </style>
