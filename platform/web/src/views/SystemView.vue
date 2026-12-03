@@ -89,7 +89,7 @@
       <!-- 4. API Keys -->
       <el-tab-pane v-if="auth.hasPerm('apikey:manage')" label="组织 API Key" name="apikeys">
         <div class="tab-bar">
-          <el-button type="primary" size="small" @click="apiKeyDialog = true">生成 API Key</el-button>
+          <el-button type="primary" size="small" @click="openCreateAPIKey()">生成 API Key</el-button>
           <a href="/docs" target="_blank" style="margin-left: 12px; font-size: 13px; color: #2563eb">查看 OpenAPI 3.0 文档</a>
         </div>
         <el-table :data="apiKeys" border stripe style="margin-top: 10px">
@@ -106,11 +106,7 @@
           </el-table-column>
           <el-table-column label="操作" width="90">
             <template #default="{ row }">
-              <el-popconfirm title="吊销该 API Key？" @confirm="deleteAPIKey(row.id)">
-                <template #reference>
-                  <el-button link type="danger" size="small">吊销</el-button>
-                </template>
-              </el-popconfirm>
+              <el-button link type="danger" size="small" @click="confirmDeleteAPIKey(row)">吊销</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -206,8 +202,8 @@
   </el-dialog>
 
   <!-- API Key Dialog -->
-  <el-dialog v-model="apiKeyDialog" title="生成组织 API Key" width="460px">
-    <el-form :model="apiKeyForm" label-width="88px">
+  <el-dialog v-model="apiKeyDialog" title="生成组织 API Key" width="520px" :close-on-click-modal="false" @closed="resetAPIKeyDialog">
+    <el-form :model="apiKeyForm" label-width="88px" :disabled="creatingAPIKey || Boolean(createdRawKey)">
       <el-form-item label="名称"><el-input v-model="apiKeyForm.name" placeholder="如 小程序服务端" /></el-form-item>
       <el-form-item label="所属组织">
         <el-tree-select v-model="apiKeyForm.org_id" :data="orgTree" :props="{ label: 'name', value: 'id', children: 'children' }" check-strictly style="width: 100%" />
@@ -220,11 +216,16 @@
     </el-form>
     <el-alert v-if="createdRawKey" type="success" :closable="false" style="margin-top: 8px">
       <template #title>请立即妥善保存您的 API Key（仅展示一次）：</template>
-      <div style="font-family: monospace; word-break: break-all; margin-top: 4px">{{ createdRawKey }}</div>
+      <div class="api-key-result">
+        <code class="api-key-value">{{ createdRawKey }}</code>
+        <el-button type="primary" size="small" @click="copyAPIKey">{{ copiedAPIKey ? '已复制' : '一键复制' }}</el-button>
+      </div>
     </el-alert>
     <template #footer>
-      <el-button @click="apiKeyDialog = false; createdRawKey = ''">关闭</el-button>
-      <el-button type="primary" @click="saveAPIKey">生成</el-button>
+      <el-button @click="apiKeyDialog = false">关闭</el-button>
+      <el-button type="primary" :loading="creatingAPIKey" :disabled="creatingAPIKey || Boolean(createdRawKey)" @click="saveAPIKey">
+        {{ createdRawKey ? '已生成' : '生成' }}
+      </el-button>
     </template>
   </el-dialog>
 </template>
@@ -259,6 +260,8 @@ const roleForm = reactive<any>({ id: 0, code: '', name: '', description: '', per
 const apiKeyDialog = ref(false)
 const apiKeyForm = reactive({ org_id: 1, name: '', scopes: ['device:read', 'location:read', 'trajectory:read'] })
 const createdRawKey = ref('')
+const creatingAPIKey = ref(false)
+const copiedAPIKey = ref(false)
 
 async function loadAll() {
   const tasks: Promise<any>[] = []
@@ -365,11 +368,95 @@ async function deleteRole(id: number) {
   await loadAll()
 }
 
+function openCreateAPIKey() {
+  apiKeyForm.org_id = auth.user?.org_id || 1
+  apiKeyForm.name = ''
+  apiKeyForm.scopes = ['device:read', 'location:read', 'trajectory:read']
+  resetAPIKeyDialog()
+  apiKeyDialog.value = true
+}
+
+function resetAPIKeyDialog() {
+  createdRawKey.value = ''
+  copiedAPIKey.value = false
+  creatingAPIKey.value = false
+}
+
 async function saveAPIKey() {
-  const res: any = await http.post('/api-keys', apiKeyForm)
-  createdRawKey.value = res?.api_key || ''
-  ElMessage.success('API Key 生成成功')
-  await loadAll()
+  if (creatingAPIKey.value || createdRawKey.value) return
+  const trimmedName = apiKeyForm.name.trim()
+  if (!trimmedName) {
+    ElMessage.warning('请输入 API Key 名称')
+    return
+  }
+  creatingAPIKey.value = true
+  try {
+    const res: any = await http.post('/api-keys', {
+      ...apiKeyForm,
+      name: trimmedName,
+    })
+    createdRawKey.value = res?.api_key || ''
+    copiedAPIKey.value = false
+    ElMessage.success('API Key 生成成功，请立即复制保存')
+    await loadAll()
+  } finally {
+    creatingAPIKey.value = false
+  }
+}
+
+async function copyAPIKey() {
+  if (!createdRawKey.value) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(createdRawKey.value)
+        copiedAPIKey.value = true
+        ElMessage.success('API Key 已复制到剪贴板')
+        return
+      } catch {
+        // Fallback to execCommand in restricted/embedded webviews
+      }
+    }
+    const textarea = document.createElement('textarea')
+    textarea.value = createdRawKey.value
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(textarea)
+    if (!ok) throw new Error('execCommand copy failed')
+    copiedAPIKey.value = true
+    ElMessage.success('API Key 已复制到剪贴板')
+  } catch {
+    ElMessage.error('复制失败，请手动选中复制')
+  }
+}
+
+async function confirmDeleteAPIKey(row: any) {
+  const createdAt = row.created_at ? new Date(row.created_at).toLocaleString() : '-'
+  const msg = [
+    `名称：${row.name || '-'}`,
+    `密钥前缀：${row.key_prefix || '-'}`,
+    `所属组织：${row.org_name || '-'}`,
+    `创建时间：${createdAt}`,
+    '',
+    '吊销后该 Key 将立即永久失效且无法恢复，使用此 Key 的第三方系统会立刻收到 401 拒绝访问。',
+  ].join('\n')
+  try {
+    await ElMessageBox.confirm(msg, '确认吊销 API Key', {
+      type: 'warning',
+      confirmButtonText: '确认吊销',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger',
+      dangerouslyUseHTMLString: false,
+    })
+    await deleteAPIKey(row.id)
+  } catch (err: any) {
+    if (err === 'cancel' || err === 'close') return
+    throw err
+  }
 }
 
 async function deleteAPIKey(id: number) {
@@ -396,5 +483,21 @@ onMounted(loadAll)
 .tab-bar {
   display: flex;
   align-items: center;
+}
+
+.api-key-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.api-key-value {
+  font-family: monospace;
+  font-size: 13px;
+  word-break: break-all;
+  user-select: all;
+  flex: 1;
 }
 </style>
