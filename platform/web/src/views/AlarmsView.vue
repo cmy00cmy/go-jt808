@@ -55,7 +55,9 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="alarm_type" label="告警类型" width="150" />
+        <el-table-column label="告警类型" width="160">
+          <template #default="{ row }">{{ formatAlarmType(row.alarm_type) }}</template>
+        </el-table-column>
         <el-table-column prop="geofence_name" label="关联围栏" width="130" />
         <el-table-column label="坐标 (WGS-84)" width="185">
           <template #default="{ row }">{{ row.lng.toFixed(6) }}, {{ row.lat.toFixed(6) }}</template>
@@ -98,6 +100,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { formatAlarmType } from '@/utils/alarmLabels'
 import type { AlarmItem } from '@/types'
 
 const auth = useAuthStore()

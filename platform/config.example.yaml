@@ -18,6 +18,7 @@ ingest:
   batch_size: 500
   flush_interval_ms: 1000
   buffer_size: 20000
+  alarm_cooldown_sec: 300 # repeat suppression window (seconds) per device + alarm_type
 
 auth:
   jwt_secret: "replace-with-strong-random-secret"

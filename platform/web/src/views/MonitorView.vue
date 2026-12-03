@@ -79,6 +79,14 @@
           <el-tag v-if="!hasTiandituToken" type="warning" size="small">
             未配置天地图 Token，当前显示 OSM 开发底图
           </el-tag>
+          <el-button
+            size="small"
+            :type="alarmPopupEnabled ? 'warning' : 'info'"
+            plain
+            @click="toggleAlarmPopup"
+          >
+            {{ alarmPopupEnabled ? '告警弹窗: 开' : '告警弹窗: 关' }}
+          </el-button>
           <el-button size="small" @click="fitAll">全局视角</el-button>
           <el-button size="small" type="primary" plain @click="loadDevices">刷新</el-button>
         </div>
@@ -147,6 +155,7 @@ import { ElMessage } from 'element-plus'
 import http from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { createTiandituMap, createVehicleDivIcon, type TiandituMapController } from '@/composables/useTiandituMap'
+import { formatAlarmType } from '@/utils/alarmLabels'
 import type { DeviceSnapshot } from '@/types'
 
 const router = useRouter()
@@ -171,8 +180,17 @@ const selectedDevice = ref<DeviceSnapshot | null>(null)
 const drawerVisible = ref(false)
 const quickText = ref('')
 const wsConnected = ref(false)
+const alarmPopupEnabled = ref(localStorage.getItem('yulang_alarm_popup') !== '0')
+const alarmToastAt = new Map<string, number>()
 let ws: WebSocket | null = null
 let reconnectTimer: number | null = null
+let isUnmounted = false
+
+function toggleAlarmPopup() {
+  alarmPopupEnabled.value = !alarmPopupEnabled.value
+  localStorage.setItem('yulang_alarm_popup', alarmPopupEnabled.value ? '1' : '0')
+  ElMessage.info(alarmPopupEnabled.value ? '已开启实时告警弹窗' : '已静音实时告警弹窗（仍可在告警中心查看）')
+}
 
 const spatialMode = ref<'none' | 'nearby' | 'bbox'>('none')
 const nearbyRadiusM = ref(3000)
@@ -289,19 +307,42 @@ function clearSpatial() {
   }
 }
 
+function cleanupWS() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+  if (ws) {
+    ws.onopen = null
+    ws.onclose = null
+    ws.onmessage = null
+    ws.close()
+    ws = null
+  }
+  wsConnected.value = false
+}
+
 function connectWS() {
-  if (!auth.token) return
+  if (isUnmounted || !auth.token) return
+  cleanupWS()
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const url = `${proto}//${window.location.host}/api/v1/ws?token=${encodeURIComponent(auth.token)}`
-  ws = new WebSocket(url)
-  ws.onopen = () => {
+  const sock = new WebSocket(url)
+  ws = sock
+  sock.onopen = () => {
+    if (isUnmounted || ws !== sock) return
     wsConnected.value = true
   }
-  ws.onclose = () => {
+  sock.onclose = () => {
+    if (ws === sock) {
+      ws = null
+    }
     wsConnected.value = false
-    reconnectTimer = window.setTimeout(connectWS, 3000)
+    if (!isUnmounted) {
+      reconnectTimer = window.setTimeout(connectWS, 3000)
+    }
   }
-  ws.onmessage = (ev) => {
+  sock.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data)
       if (msg.type === 'location') {
@@ -337,7 +378,20 @@ function connectWS() {
           loadDevices()
         }
       } else if (msg.type === 'alarm') {
-        ElMessage.warning(`告警 [${msg.plate_no || msg.phone}]: ${msg.data?.alarm_type}`)
+        if (!alarmPopupEnabled.value) return
+        const alarmType = msg.data?.alarm_type || ''
+        const key = `${msg.phone || ''}:${alarmType}`
+        const now = Date.now()
+        const lastAt = alarmToastAt.get(key) || 0
+        if (now - lastAt < 60_000) return
+        alarmToastAt.set(key, now)
+        ElMessage({
+          type: 'warning',
+          grouping: true,
+          duration: 4000,
+          showClose: true,
+          message: `告警 [${msg.plate_no || msg.phone}]: ${formatAlarmType(alarmType)}`,
+        })
       }
     } catch {
       // ignore malformed ws message
@@ -386,8 +440,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  if (reconnectTimer) clearTimeout(reconnectTimer)
-  ws?.close()
+  isUnmounted = true
+  cleanupWS()
   mapCtrl?.destroy()
 })
 </script>

@@ -35,10 +35,11 @@ type DatabaseConfig struct {
 }
 
 type IngestConfig struct {
-	AutoOnboard     bool `yaml:"auto_onboard"`
-	BatchSize       int  `yaml:"batch_size"`
-	FlushIntervalMs int  `yaml:"flush_interval_ms"`
-	BufferSize      int  `yaml:"buffer_size"`
+	AutoOnboard      bool `yaml:"auto_onboard"`
+	BatchSize        int  `yaml:"batch_size"`
+	FlushIntervalMs  int  `yaml:"flush_interval_ms"`
+	BufferSize       int  `yaml:"buffer_size"`
+	AlarmCooldownSec int  `yaml:"alarm_cooldown_sec"`
 }
 
 type AuthConfig struct {
@@ -87,10 +88,11 @@ func Default() *Config {
 			PartitionRetentionDays: 0,
 		},
 		Ingest: IngestConfig{
-			AutoOnboard:     true,
-			BatchSize:       500,
-			FlushIntervalMs: 1000,
-			BufferSize:      20000,
+			AutoOnboard:      true,
+			BatchSize:        500,
+			FlushIntervalMs:  1000,
+			BufferSize:       20000,
+			AlarmCooldownSec: 300,
 		},
 		Auth: AuthConfig{
 			JWTSecret:            "change-this-secret-in-production",
@@ -151,6 +153,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Ingest.BufferSize <= 0 {
 		cfg.Ingest.BufferSize = 20000
+	}
+	if cfg.Ingest.AlarmCooldownSec <= 0 {
+		cfg.Ingest.AlarmCooldownSec = 300
 	}
 	if cfg.MQTT.BufferSize <= 0 {
 		cfg.MQTT.BufferSize = 10000

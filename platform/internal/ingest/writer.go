@@ -43,6 +43,7 @@ type BatchWriter struct {
 	pool          *pgxpool.Pool
 	bus           event.Bus
 	state         *DeviceStateStore
+	alarmFilter   *AlarmDeduplicator
 	ch            chan LocationRecord
 	batchSize     int
 	flushInterval time.Duration
@@ -53,10 +54,15 @@ type BatchWriter struct {
 }
 
 func NewBatchWriter(pool *pgxpool.Pool, cfg config.IngestConfig, bus event.Bus, state *DeviceStateStore) *BatchWriter {
+	cooldownSec := cfg.AlarmCooldownSec
+	if cooldownSec <= 0 {
+		cooldownSec = 300
+	}
 	w := &BatchWriter{
 		pool:          pool,
 		bus:           bus,
 		state:         state,
+		alarmFilter:   NewAlarmDeduplicator(time.Duration(cooldownSec) * time.Second),
 		ch:            make(chan LocationRecord, cfg.BufferSize),
 		batchSize:     cfg.BatchSize,
 		flushInterval: time.Duration(cfg.FlushIntervalMs) * time.Millisecond,
@@ -140,9 +146,16 @@ func (w *BatchWriter) flushBatch(ctx context.Context, records []LocationRecord) 
 		"located", "mileage", "extras",
 	}
 
+	type pendingAlarm struct {
+		rec         LocationRecord
+		types       []string
+		publishLive bool
+	}
+
 	rows := make([][]any, 0, len(records))
 	latestByDevice := make(map[int64]LocationRecord, len(records))
-	var alarmRecords []LocationRecord
+	var pendingAlarms []pendingAlarm
+	blindSeen := make(map[int64]map[string]bool)
 
 	for _, r := range records {
 		extrasJSON := "{}"
@@ -160,8 +173,31 @@ func (w *BatchWriter) flushBatch(ctx context.Context, records []LocationRecord) 
 		if prev, exists := latestByDevice[r.DeviceID]; !exists || !r.GPSTime.Before(prev.GPSTime) {
 			latestByDevice[r.DeviceID] = r
 		}
-		if r.AlarmSign != 0 && len(r.AlarmTypes) > 0 {
-			alarmRecords = append(alarmRecords, r)
+
+		if r.IsBlindUpload {
+			if len(r.AlarmTypes) > 0 {
+				seen := blindSeen[r.DeviceID]
+				if seen == nil {
+					seen = make(map[string]bool)
+					blindSeen[r.DeviceID] = seen
+				}
+				var dedupTypes []string
+				for _, t := range r.AlarmTypes {
+					if t != "" && !seen[t] {
+						seen[t] = true
+						dedupTypes = append(dedupTypes, t)
+					}
+				}
+				if len(dedupTypes) > 0 {
+					pendingAlarms = append(pendingAlarms, pendingAlarm{rec: r, types: dedupTypes, publishLive: false})
+				}
+			}
+			continue
+		}
+
+		// Always feed live records (including AlarmTypes == nil) into alarmFilter so 1 -> 0 clears active state.
+		if emitTypes := w.alarmFilter.Filter(r.DeviceID, r.AlarmTypes, r.ServerTime); len(emitTypes) > 0 {
+			pendingAlarms = append(pendingAlarms, pendingAlarm{rec: r, types: emitTypes, publishLive: true})
 		}
 	}
 
@@ -211,14 +247,16 @@ func (w *BatchWriter) flushBatch(ctx context.Context, records []LocationRecord) 
 		_ = br.Close()
 	}
 
-	// 3. Persist terminal alarms & publish alarm events
-	if len(alarmRecords) > 0 {
-		for _, r := range alarmRecords {
-			for _, alarmType := range r.AlarmTypes {
+	// 3. Persist terminal alarms & publish deduplicated live alarm events
+	if len(pendingAlarms) > 0 {
+		for _, pa := range pendingAlarms {
+			r := pa.rec
+			for _, alarmType := range pa.types {
 				var alarmID int64
 				detailBytes, _ := json.Marshal(map[string]any{
-					"alarm_sign": r.AlarmSign,
-					"extras":     r.Extras,
+					"alarm_sign":      r.AlarmSign,
+					"is_blind_upload": r.IsBlindUpload,
+					"extras":          r.Extras,
 				})
 				err := w.pool.QueryRow(ctx, `
 					INSERT INTO device_alarms
@@ -230,7 +268,7 @@ func (w *BatchWriter) flushBatch(ctx context.Context, records []LocationRecord) 
 					slog.Warn("insert terminal alarm failed", slog.String("phone", r.Phone), slog.Any("err", err))
 					continue
 				}
-				if w.bus != nil {
+				if pa.publishLive && w.bus != nil {
 					snap, _ := w.state.Get(r.Phone)
 					w.bus.Publish(event.Envelope{
 						Type:      event.TypeAlarm,
