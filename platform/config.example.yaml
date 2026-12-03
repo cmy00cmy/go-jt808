@@ -1,0 +1,45 @@
+server:
+  http_addr: ":18080"
+  jt808_addr: ":808"
+  jt808_idle_timeout_sec: 180
+  mode: "release" # debug | release
+
+database:
+  dsn: "postgresql://postgres:postgres@127.0.0.1:5432/yulang_gps?sslmode=disable"
+  max_conns: 20
+  min_conns: 2
+  auto_migrate: true
+  partition_lookback_days: 7
+  partition_lookahead_days: 7
+  partition_retention_days: 0 # 0 = keep forever; >0 drops partitions older than N days
+
+ingest:
+  auto_onboard: true # true = auto-create unknown devices into default unassigned org; false = strict whitelist
+  batch_size: 500
+  flush_interval_ms: 1000
+  buffer_size: 20000
+
+auth:
+  jwt_secret: "replace-with-strong-random-secret"
+  jwt_expire_hours: 24
+  default_admin_username: "admin"
+  default_admin_password: "admin123456"
+
+mqtt:
+  enable: true
+  mode: "embedded" # embedded (built-in MQTT TCP + WebSocket broker) | external (connect to EMQX/Mosquitto)
+  embedded_tcp_addr: ":1883"
+  embedded_ws_addr: ":8083" # MQTT over WebSocket for WeChat Mini Program
+  broker: "tcp://127.0.0.1:1883" # used when mode=external
+  client_id: "yulang-gps-platform"
+  username: ""
+  password: ""
+  topic_prefix: "yulang/gps"
+  qos: 0
+  retain_status: true
+  retain_location: false
+  buffer_size: 10000
+
+map:
+  provider: "tianditu"
+  tianditu_token: ""

@@ -1,0 +1,238 @@
+openapi: 3.0.3
+info:
+  title: YulangGPS JT808 Platform API
+  version: 1.0.0
+  description: |
+    JT/T 808 物联网车辆定位与管理平台 HTTP + WebSocket 接口文档。
+    - 坐标系：全链路原生 WGS-84 (EPSG:4326)
+    - 认证方式：管理后台使用 `Authorization: Bearer <JWT>`；外部业务系统集成使用 `X-API-Key: <ylg_...>`
+    - MQTT 实时分发主题（供微信小程序/第三方订阅）：
+      - `{prefix}/org/{org_id}/device/{phone}/location`
+      - `{prefix}/org/{org_id}/device/{phone}/status`
+      - `{prefix}/org/{org_id}/device/{phone}/alarm`
+servers:
+  - url: /
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+paths:
+  /api/v1/health:
+    get:
+      summary: 服务健康检查（含 PostgreSQL/PostGIS、分区数、写入队列与 MQTT 状态）
+      security: []
+      responses:
+        "200":
+          description: OK
+  /api/v1/config/public:
+    get:
+      summary: 获取前端公开配置（地图提供方、天地图 Token、自动建档开关）
+      security: []
+      responses:
+        "200":
+          description: OK
+  /api/v1/auth/login:
+    post:
+      summary: 用户登录获取 JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: 登录成功返回 token 与用户信息
+  /api/v1/auth/me:
+    get:
+      summary: 获取当前认证主体信息与权限点
+      responses:
+        "200":
+          description: OK
+  /api/v1/realtime/devices:
+    get:
+      summary: 查询组织树下设备实时状态与最新 WGS-84 坐标
+      parameters:
+        - in: query
+          name: org_id
+          schema: { type: integer }
+        - in: query
+          name: online
+          schema: { type: boolean }
+        - in: query
+          name: keyword
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+  /api/v1/devices:
+    get:
+      summary: 分页查询设备列表
+      responses:
+        "200": { description: OK }
+    post:
+      summary: 新增设备
+      responses:
+        "200": { description: OK }
+  /api/v1/devices/{id}:
+    get:
+      summary: 设备详情
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+    put:
+      summary: 编辑设备
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: 删除设备
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+  /api/v1/devices/{id}/assign-org:
+    put:
+      summary: 将设备划拨至指定组织
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+  /api/v1/devices/{phone}/trajectory:
+    get:
+      summary: 查询历史轨迹、里程/速度统计、停留点及可选抽稀
+      parameters:
+        - { in: path, name: phone, required: true, schema: { type: string } }
+        - { in: query, name: start, schema: { type: string, format: date-time } }
+        - { in: query, name: end, schema: { type: string, format: date-time } }
+        - { in: query, name: max_points, schema: { type: integer, default: 2000 } }
+        - { in: query, name: min_stop_sec, schema: { type: integer, default: 180 } }
+      responses:
+        "200": { description: OK }
+  /api/v1/spatial/nearby:
+    get:
+      summary: PostGIS 周边半径查车 (ST_DWithin)
+      parameters:
+        - { in: query, name: lng, required: true, schema: { type: number } }
+        - { in: query, name: lat, required: true, schema: { type: number } }
+        - { in: query, name: radius_m, schema: { type: number, default: 5000 } }
+      responses:
+        "200": { description: OK }
+  /api/v1/spatial/bbox:
+    post:
+      summary: PostGIS 矩形/多边形框选查车 (ST_Within)
+      responses:
+        "200": { description: OK }
+  /api/v1/geofences:
+    get:
+      summary: 查询电子围栏列表
+      responses:
+        "200": { description: OK }
+    post:
+      summary: 创建 PostGIS 电子围栏（polygon 或 circle）
+      responses:
+        "200": { description: OK }
+  /api/v1/geofences/{id}:
+    put:
+      summary: 更新电子围栏
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+    delete:
+      summary: 删除电子围栏
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+  /api/v1/devices/{phone}/commands/query-location:
+    post:
+      summary: 下发 0x8201 点名查询位置指令
+      parameters:
+        - { in: path, name: phone, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+  /api/v1/devices/{phone}/commands/text:
+    post:
+      summary: 下发 0x8300 文本信息指令
+      parameters:
+        - { in: path, name: phone, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+  /api/v1/devices/{phone}/commands/query-params:
+    post:
+      summary: 下发 0x8104 查询终端参数指令
+      parameters:
+        - { in: path, name: phone, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+  /api/v1/devices/{phone}/commands/set-params:
+    post:
+      summary: 下发 0x8103 设置终端参数指令
+      parameters:
+        - { in: path, name: phone, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+  /api/v1/commands:
+    get:
+      summary: 查询指令下发日志
+      responses:
+        "200": { description: OK }
+  /api/v1/alarms:
+    get:
+      summary: 查询告警列表（终端告警 + 电子围栏告警）
+      responses:
+        "200": { description: OK }
+  /api/v1/alarms/stats:
+    get:
+      summary: 告警统计概览
+      responses:
+        "200": { description: OK }
+  /api/v1/alarms/{id}/handle:
+    put:
+      summary: 标记单条告警已处理
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+  /api/v1/alarms/batch-handle:
+    post:
+      summary: 批量标记告警已处理
+      responses:
+        "200": { description: OK }
+  /api/v1/orgs:
+    get: { summary: 获取组织树与列表, responses: { "200": { description: OK } } }
+    post: { summary: 新增组织, responses: { "200": { description: OK } } }
+  /api/v1/roles:
+    get: { summary: 获取角色列表, responses: { "200": { description: OK } } }
+    post: { summary: 新增角色, responses: { "200": { description: OK } } }
+  /api/v1/users:
+    get: { summary: 获取用户列表, responses: { "200": { description: OK } } }
+    post: { summary: 新增用户, responses: { "200": { description: OK } } }
+  /api/v1/api-keys:
+    get: { summary: 获取组织 API Key 列表, responses: { "200": { description: OK } } }
+    post: { summary: 生成组织 API Key, responses: { "200": { description: OK } } }
+  /api/v1/simulator:
+    get: { summary: 查看运行中的模拟终端, responses: { "200": { description: OK } } }
+  /api/v1/simulator/start:
+    post: { summary: 启动 JT808 模拟终端, responses: { "200": { description: OK } } }
+  /api/v1/simulator/stop:
+    post: { summary: 停止 JT808 模拟终端, responses: { "200": { description: OK } } }
+  /api/v1/ws:
+    get: { summary: WebSocket 实时推送通道 (?token=<JWT> 或 ?api_key=<KEY>), responses: { "101": { description: Switching Protocols } } }

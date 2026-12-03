@@ -1,0 +1,9 @@
+config.yaml
+*.log
+*.exe
+/server
+build/
+web/node_modules/
+web/dist/*
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
