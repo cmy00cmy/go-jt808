@@ -3,11 +3,11 @@
     <div class="page-card">
       <div class="card-title">启动模拟 JT808 终端（真实 TCP 注册/鉴权/定位上报）</div>
       <el-form :model="form" inline style="margin-top: 12px">
-        <el-form-item label="终端手机号">
+        <el-form-item label="终端编号">
           <el-input v-model="form.phone" placeholder="如 13800138001" style="width: 170px" />
         </el-form-item>
-        <el-form-item label="车牌号">
-          <el-input v-model="form.plate_no" placeholder="如 京A·SIM001" style="width: 140px" />
+        <el-form-item label="设备名称">
+          <el-input v-model="form.plate_no" placeholder="如 驭浪-SIM001" style="width: 140px" />
         </el-form-item>
         <el-form-item label="预设路线">
           <el-select v-model="form.route_preset" style="width: 140px">
@@ -41,8 +41,8 @@
       </div>
 
       <el-table :data="sims" border stripe style="margin-top: 10px">
-        <el-table-column prop="phone" label="终端手机号" width="150" />
-        <el-table-column prop="plate_no" label="车牌号" width="130" />
+        <el-table-column prop="phone" label="终端编号" width="150" />
+        <el-table-column prop="plate_no" label="设备名称" width="130" />
         <el-table-column prop="route_preset" label="路线" width="100" />
         <el-table-column prop="interval_ms" label="间隔(ms)" width="95" />
         <el-table-column prop="sent_packets" label="已发位置包" width="110" />
@@ -69,7 +69,7 @@ const sims = ref<any[]>([])
 const starting = ref(false)
 const form = reactive({
   phone: '13800138001',
-  plate_no: '京A·SIM001',
+  plate_no: '驭浪-SIM001',
   route_preset: 'beijing',
   interval_ms: 2000,
   speed_kmh: 52,

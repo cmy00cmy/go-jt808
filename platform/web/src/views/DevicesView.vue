@@ -12,7 +12,7 @@
           style="width: 200px"
           @change="loadDevices"
         />
-        <el-input v-model="keyword" placeholder="手机号 / 车牌 / 终端ID" clearable style="width: 220px" @keyup.enter="loadDevices" />
+        <el-input v-model="keyword" placeholder="终端编号 / 设备名称 / 别名" clearable style="width: 220px" @keyup.enter="loadDevices" />
         <el-select v-model="onlineFilter" clearable placeholder="在线状态" style="width: 120px" @change="loadDevices">
           <el-option label="在线" value="true" />
           <el-option label="离线" value="false" />
@@ -25,10 +25,9 @@
     </div>
 
     <el-table :data="items" v-loading="loading" stripe border style="width: 100%; margin-top: 12px">
-      <el-table-column prop="phone" label="终端手机号" width="140" />
-      <el-table-column prop="plate_no" label="车牌号" width="120" />
+      <el-table-column prop="phone" label="终端编号" width="140" />
+      <el-table-column prop="plate_no" label="设备名称" width="140" />
       <el-table-column prop="org_name" label="所属组织" width="140" />
-      <el-table-column prop="terminal_id" label="终端 ID" width="120" />
       <el-table-column label="状态" width="88">
         <template #default="{ row }">
           <el-tag :type="row.online ? 'success' : 'info'" size="small">{{ row.online ? '在线' : '离线' }}</el-tag>
@@ -71,8 +70,8 @@
   <!-- Create/Edit Device -->
   <el-dialog v-model="editVisible" :title="editingId ? '编辑设备' : '新增设备'" width="480px">
     <el-form :model="form" label-width="92px">
-      <el-form-item label="终端手机号">
-        <el-input v-model="form.phone" :disabled="Boolean(editingId)" placeholder="如 013800138000" />
+      <el-form-item label="终端编号">
+        <el-input v-model="form.phone" :disabled="Boolean(editingId)" placeholder="如 98508955075" />
       </el-form-item>
       <el-form-item label="所属组织">
         <el-tree-select
@@ -83,10 +82,8 @@
           style="width: 100%"
         />
       </el-form-item>
-      <el-form-item label="车牌号"><el-input v-model="form.plate_no" /></el-form-item>
+      <el-form-item label="设备名称"><el-input v-model="form.plate_no" /></el-form-item>
       <el-form-item label="设备别名"><el-input v-model="form.alias" /></el-form-item>
-      <el-form-item label="终端 ID"><el-input v-model="form.terminal_id" /></el-form-item>
-      <el-form-item label="鉴权码"><el-input v-model="form.auth_code" placeholder="留空默认手机号" /></el-form-item>
       <el-form-item label="备注"><el-input v-model="form.remark" type="textarea" /></el-form-item>
     </el-form>
     <template #footer>

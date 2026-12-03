@@ -151,7 +151,7 @@ func (a *App) createDevice(c *gin.Context) {
 		Remark          string `json:"remark"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		Fail(c, http.StatusBadRequest, "设备手机号不能为空")
+		Fail(c, http.StatusBadRequest, "终端编号不能为空")
 		return
 	}
 	orgID := p.OrgID
@@ -178,7 +178,7 @@ func (a *App) createDevice(c *gin.Context) {
 		RETURNING id
 	`, orgID, phone, req.TerminalID, req.PlateNo, req.PlateColor, req.Alias, req.ProtocolVersion, req.AuthCode, req.Remark).Scan(&id)
 	if err != nil {
-		Fail(c, http.StatusBadRequest, "创建设备失败（手机号可能已存在）: "+err.Error())
+		Fail(c, http.StatusBadRequest, "创建设备失败（终端编号可能已存在）: "+err.Error())
 		return
 	}
 

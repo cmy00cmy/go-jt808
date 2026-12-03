@@ -14,7 +14,7 @@
     <div class="page-card">
       <div class="toolbar">
         <div class="left">
-          <el-input v-model="filters.phone" placeholder="手机号" clearable style="width: 160px" />
+          <el-input v-model="filters.phone" placeholder="终端编号" clearable style="width: 160px" />
           <el-select v-model="filters.alarm_source" clearable placeholder="告警来源" style="width: 130px">
             <el-option label="终端上报" value="terminal" />
             <el-option label="电子围栏" value="geofence" />
@@ -46,8 +46,8 @@
         @selection-change="(rows: AlarmItem[]) => (selectedIds = rows.map((r) => r.id))"
       >
         <el-table-column type="selection" width="44" />
-        <el-table-column prop="phone" label="手机号" width="135" />
-        <el-table-column prop="plate_no" label="车牌号" width="110" />
+        <el-table-column prop="phone" label="终端编号" width="135" />
+        <el-table-column prop="plate_no" label="设备名称" width="130" />
         <el-table-column label="来源" width="95">
           <template #default="{ row }">
             <el-tag :type="row.alarm_source === 'geofence' ? 'warning' : 'danger'" size="small">

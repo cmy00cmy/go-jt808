@@ -1,7 +1,7 @@
 <template>
   <div class="page-card">
     <div class="toolbar">
-      <el-input v-model="filters.phone" placeholder="手机号" clearable style="width: 170px" />
+      <el-input v-model="filters.phone" placeholder="终端编号" clearable style="width: 170px" />
       <el-select v-model="filters.command_code" clearable placeholder="指令码" style="width: 140px">
         <el-option label="0x8201 点名定位" value="0x8201" />
         <el-option label="0x8300 文本信息" value="0x8300" />
@@ -19,7 +19,7 @@
 
     <el-table :data="items" v-loading="loading" border stripe style="margin-top: 12px">
       <el-table-column prop="id" label="ID" width="75" />
-      <el-table-column prop="phone" label="终端手机号" width="140" />
+      <el-table-column prop="phone" label="终端编号" width="140" />
       <el-table-column prop="org_name" label="组织" width="130" />
       <el-table-column label="指令" width="160">
         <template #default="{ row }">

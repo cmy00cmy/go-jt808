@@ -21,7 +21,7 @@
 
       <el-input
         v-model="keyword"
-        placeholder="搜索车牌/手机号/别名"
+        placeholder="搜索设备名称/终端编号/别名"
         clearable
         size="small"
         style="margin-bottom: 8px"
@@ -111,11 +111,11 @@
   </div>
 
   <!-- Selected Vehicle Drawer -->
-  <el-drawer v-model="drawerVisible" :title="selectedDevice ? (selectedDevice.plate_no || selectedDevice.phone) : '车辆详情'" size="380px">
+  <el-drawer v-model="drawerVisible" :title="selectedDevice ? (selectedDevice.plate_no || selectedDevice.phone) : '设备详情'" size="380px">
     <template v-if="selectedDevice">
       <el-descriptions :column="1" border size="small">
-        <el-descriptions-item label="终端手机号">{{ selectedDevice.phone }}</el-descriptions-item>
-        <el-descriptions-item label="车牌号">{{ selectedDevice.plate_no || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="终端编号">{{ selectedDevice.phone }}</el-descriptions-item>
+        <el-descriptions-item label="设备名称">{{ selectedDevice.plate_no || '-' }}</el-descriptions-item>
         <el-descriptions-item label="所属组织">{{ selectedDevice.org_name }}</el-descriptions-item>
         <el-descriptions-item label="在线状态">
           <el-tag :type="selectedDevice.online ? 'success' : 'info'" size="small">

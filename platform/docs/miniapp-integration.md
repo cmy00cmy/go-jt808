@@ -125,7 +125,8 @@ server {
 
 平台内每台终端包含两个常用标识：
 - **`id`（`int64`）**：平台数据库主键（例如 `1`、`42`）。用于 `GET /api/v1/devices/{id}` 查询单台设备详情与实时状态。
-- **`phone`（`string`）**：JT/T 808 协议终端手机号（已去除前导 `0`，例如 `"13899990001"`）。用于 **历史轨迹查询**、**MQTT Topic 订阅**、**报警过滤** 与 **指令下发**。
+- **`phone`（`string`）**：终端编号（JT/T 808 协议手机号字段，已去除前导 `0`，例如 `"13899990001"`）。用于 **历史轨迹查询**、**MQTT Topic 订阅**、**报警过滤** 与 **指令下发**。
+- **`plate_no`（`string`）**：设备名称（对应 JT/T 808 协议中的车牌号字段，平台管理端统称为「设备名称」）。
 
 > [!TIP]
 > 如果小程序端只知道平台设备 `id`：先调用一次 `GET /api/v1/devices/{id}` 即可拿到该设备的 **`phone`** 和 **`org_id`**，随后即可用这两个字段去拼接 MQTT 订阅主题、查询历史轨迹与报警列表。
@@ -207,7 +208,7 @@ curl -s "https://gps.wmsa-surf.com/api/v1/devices/1" \
 - **查询参数**：
   - `org_id`（可选）：指定子组织 ID
   - `online`（可选）：`true` 或 `false`
-  - `keyword`（可选）：匹配手机号、车牌号、别名或终端 ID
+  - `keyword`（可选）：匹配终端编号、设备名称、别名或原始标识
 
 **响应 `data`**：包含 `total`（设备总数）、`online`（当前在线数）和 `items`（`DeviceSnapshot` 数组）。
 
@@ -490,7 +491,7 @@ curl -s "https://gps.wmsa-surf.com/api/v1/devices/13899990001/trajectory?start=2
 
 | 参数 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `phone` | string | 按终端手机号模糊搜索（**若按设备 ID 查该设备报警，请先查设备详情拿到 `phone`**） |
+| `phone` | string | 按终端编号（`phone`）模糊搜索（**若按设备 ID 查该设备报警，请先查设备详情拿到 `phone`**） |
 | `alarm_source` | string | 报警来源：`terminal`（终端上报）或 `geofence`（PostGIS 电子围栏触发） |
 | `alarm_type` | string | 精确报警类型编码（见 6.4 节字典表） |
 | `status` | int | 处理状态：`0` = 待处理，`1` = 已处理 |
