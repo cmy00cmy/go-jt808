@@ -1,0 +1,76 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    container_name: yulang-postgis-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-yulang_gps_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-yulang_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - yulang_pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - yulang-gps-net
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: yulang-mosquitto-dev
+    restart: unless-stopped
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+      - "${MQTT_WS_PORT:-9001}:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - yulang_mosquitto_data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - yulang-gps-net
+
+  platform:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    container_name: yulang-gps-platform
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    ports:
+      - "${JT808_PORT:-808}:808"
+      - "${HTTP_PORT:-18080}:18080"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:18080/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - yulang-gps-net
+
+volumes:
+  yulang_pgdata:
+  yulang_mosquitto_data:
+
+networks:
+  yulang-gps-net:
+    name: yulang-gps-net
+    driver: bridge

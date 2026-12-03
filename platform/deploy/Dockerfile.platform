@@ -1,0 +1,12 @@
+FROM docker.m.daocloud.io/library/alpine:3.21
+
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories \
+    && apk add --no-cache ca-certificates tzdata
+ENV TZ=Asia/Shanghai
+
+WORKDIR /app
+COPY bin/yulang-gps-platform /app/yulang-gps-platform
+RUN chmod +x /app/yulang-gps-platform
+
+EXPOSE 808 18080
+ENTRYPOINT ["/app/yulang-gps-platform", "-config", "/app/config.yaml"]
