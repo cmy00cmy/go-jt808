@@ -14,21 +14,21 @@
         style="margin-bottom: 10px"
       />
       <el-table :data="fences" size="small" border style="width: 100%" @row-click="focusFence">
-        <el-table-column prop="name" label="名称" min-width="110" />
-        <el-table-column label="类型" width="72">
+        <el-table-column prop="name" label="名称" min-width="96" show-overflow-tooltip />
+        <el-table-column label="类型" width="64">
           <template #default="{ row }">{{ row.fence_type === 'circle' ? '圆形' : '多边形' }}</template>
         </el-table-column>
-        <el-table-column label="规则" width="72">
+        <el-table-column label="规则" width="56">
           <template #default="{ row }">
             {{ row.rule_type === 'enter' ? '进' : row.rule_type === 'exit' ? '出' : '进出' }}
           </template>
         </el-table-column>
-        <el-table-column label="启用" width="66">
+        <el-table-column label="启用" width="54">
           <template #default="{ row }">
             <el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? '开' : '关' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110">
+        <el-table-column label="操作" width="96" fixed="right">
           <template #default="{ row }">
             <el-button v-if="auth.hasPerm('geofence:write')" link type="primary" size="small" @click.stop="openEdit(row)">编辑</el-button>
             <el-popconfirm v-if="auth.hasPerm('geofence:write')" title="删除该围栏？" @confirm="removeFence(row.id)">
@@ -310,7 +310,8 @@ function renderFences() {
       })
     }
     if (layer) {
-      layer.bindTooltip(`${f.name} (${f.rule_type})`)
+      const ruleText = f.rule_type === 'enter' ? '仅进入' : f.rule_type === 'exit' ? '仅离开' : '进出均告警'
+      layer.bindTooltip(`${f.name} (${ruleText})`)
       layer.addTo(fenceLayerGroup)
       layerById.set(f.id, layer)
     }
@@ -393,6 +394,7 @@ onMounted(async () => {
     mapCtrl = createTiandituMap(mapEl.value, auth.mapConfig.tianditu_token)
     const pmMap = mapCtrl.map as any
     if (auth.hasPerm('geofence:write') && pmMap.pm) {
+      pmMap.pm.setLang('zh')
       pmMap.pm.addControls({
         position: 'topleft',
         drawMarker: false,
@@ -466,7 +468,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .gf-wrap {
   display: grid;
-  grid-template-columns: 420px 1fr;
+  grid-template-columns: 450px 1fr;
   gap: 12px;
   height: calc(100vh - 84px);
 }
