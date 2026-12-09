@@ -133,6 +133,12 @@ func (a *App) RegisterRoutes(r *gin.Engine) {
 		authed.GET("/simulator", auth.RequirePerm("simulator:use"), a.listSimulators)
 		authed.POST("/simulator/start", auth.RequirePerm("simulator:use"), a.startSimulator)
 		authed.POST("/simulator/stop", auth.RequirePerm("simulator:use"), a.stopSimulator)
+		authed.POST("/simulator/start-all", auth.RequirePerm("simulator:use"), a.startAllSimulators)
+		authed.POST("/simulator/devices", auth.RequirePerm("simulator:use"), a.createSimulatorDevice)
+		authed.PUT("/simulator/devices/:id", auth.RequirePerm("simulator:use"), a.updateSimulatorDevice)
+		authed.DELETE("/simulator/devices/:id", auth.RequirePerm("simulator:use"), a.deleteSimulatorDevice)
+		authed.POST("/simulator/devices/:id/start", auth.RequirePerm("simulator:use"), a.startSimulatorDevice)
+		authed.POST("/simulator/devices/:id/stop", auth.RequirePerm("simulator:use"), a.stopSimulatorDevice)
 
 		// Runtime System Settings
 		authed.GET("/settings", auth.RequireSuperAdmin(), a.getSettings)

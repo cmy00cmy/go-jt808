@@ -26,27 +26,34 @@ type Waypoint struct {
 }
 
 type StartRequest struct {
-	Phone        string     `json:"phone"`
-	PlateNo      string     `json:"plate_no"`
-	RoutePreset  string     `json:"route_preset"` // beijing | shenzhen | shanghai
-	Waypoints    []Waypoint `json:"waypoints"`
-	IntervalMs   int        `json:"interval_ms"`
-	SpeedKmh     float64    `json:"speed_kmh"`
-	TriggerAlarm bool       `json:"trigger_alarm"`
+	Phone            string     `json:"phone"`
+	PlateNo          string     `json:"plate_no"`
+	RoutePreset      string     `json:"route_preset"` // beijing | shenzhen | shanghai | custom
+	Waypoints        []Waypoint `json:"waypoints"`
+	InterpolateSteps int        `json:"interpolate_steps"`
+	IntervalMs       int        `json:"interval_ms"`
+	SpeedKmh         float64    `json:"speed_kmh"`
+	TriggerAlarm     bool       `json:"trigger_alarm"`
 }
 
 type SimStatus struct {
-	Phone        string    `json:"phone"`
-	PlateNo      string    `json:"plate_no"`
-	RoutePreset  string    `json:"route_preset"`
-	IntervalMs   int       `json:"interval_ms"`
-	SpeedKmh     float64   `json:"speed_kmh"`
-	TriggerAlarm bool      `json:"trigger_alarm"`
-	SentPackets  uint64    `json:"sent_packets"`
-	LastLng      float64   `json:"last_lng"`
-	LastLat      float64   `json:"last_lat"`
-	StartedAt    time.Time `json:"started_at"`
-	LastTextMsg  string    `json:"last_text_msg,omitempty"`
+	Phone            string     `json:"phone"`
+	PlateNo          string     `json:"plate_no"`
+	RoutePreset      string     `json:"route_preset"`
+	Waypoints        []Waypoint `json:"waypoints,omitempty"`
+	InterpolateSteps int        `json:"interpolate_steps"`
+	IntervalMs       int        `json:"interval_ms"`
+	SpeedKmh         float64    `json:"speed_kmh"`
+	TriggerAlarm     bool       `json:"trigger_alarm"`
+	Running          bool       `json:"running"`
+	SentPackets      uint64     `json:"sent_packets"`
+	CurrentIndex     int        `json:"current_index"`
+	TotalPoints      int        `json:"total_points"`
+	LoopCount        uint64     `json:"loop_count"`
+	LastLng          float64    `json:"last_lng"`
+	LastLat          float64    `json:"last_lat"`
+	StartedAt        time.Time  `json:"started_at"`
+	LastTextMsg      string     `json:"last_text_msg,omitempty"`
 }
 
 var presetRoutes = map[string][]Waypoint{
@@ -107,18 +114,51 @@ func NewManager(jt808ListenAddr string) *Manager {
 	}
 }
 
-func normalizePhone(raw string) string {
-	p := strings.TrimLeft(strings.TrimSpace(raw), "0")
-	if p == "" {
-		p = "13800138001"
+func NormalizePhone(raw string) string {
+	return strings.TrimLeft(strings.TrimSpace(raw), "0")
+}
+
+func phoneTail(phone string, n int) string {
+	if len(phone) <= n {
+		return phone
 	}
-	return p
+	return phone[len(phone)-n:]
+}
+
+func ValidateWaypoints(pts []Waypoint) ([]Waypoint, error) {
+	if len(pts) == 0 {
+		return nil, nil
+	}
+	out := make([]Waypoint, 0, len(pts))
+	for i, p := range pts {
+		if math.IsNaN(p.Lng) || math.IsInf(p.Lng, 0) || math.IsNaN(p.Lat) || math.IsInf(p.Lat, 0) {
+			return nil, fmt.Errorf("第 %d 个坐标包含非法数值", i+1)
+		}
+		if p.Lng < -180 || p.Lng > 180 || p.Lat < -90 || p.Lat > 90 {
+			return nil, fmt.Errorf("第 %d 个坐标超出范围 (经度 [-180,180], 纬度 [-90,90])", i+1)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func PresetRoutes() map[string][]Waypoint {
+	out := make(map[string][]Waypoint, len(presetRoutes))
+	for k, pts := range presetRoutes {
+		cp := make([]Waypoint, len(pts))
+		copy(cp, pts)
+		out[k] = cp
+	}
+	return out
 }
 
 func (m *Manager) Start(req StartRequest) (SimStatus, error) {
-	phone := normalizePhone(req.Phone)
-	if req.PlateNo == "" {
-		req.PlateNo = "京A·SIM" + phone[len(phone)-3:]
+	phone := NormalizePhone(req.Phone)
+	if phone == "" {
+		phone = "13800138001"
+	}
+	if strings.TrimSpace(req.PlateNo) == "" {
+		req.PlateNo = "驭浪-SIM" + phoneTail(phone, 3)
 	}
 	if req.IntervalMs <= 0 {
 		req.IntervalMs = 2000
@@ -129,19 +169,40 @@ func (m *Manager) Start(req StartRequest) (SimStatus, error) {
 	if req.SpeedKmh <= 0 {
 		req.SpeedKmh = 48.0
 	}
-	preset := strings.ToLower(strings.TrimSpace(req.RoutePreset))
-	if preset == "" {
-		preset = "beijing"
+
+	waypoints, err := ValidateWaypoints(req.Waypoints)
+	if err != nil {
+		return SimStatus{}, err
 	}
-	waypoints := req.Waypoints
-	if len(waypoints) < 2 {
-		if p, ok := presetRoutes[preset]; ok {
-			waypoints = p
-		} else {
-			waypoints = presetRoutes["beijing"]
+
+	preset := strings.ToLower(strings.TrimSpace(req.RoutePreset))
+	steps := req.InterpolateSteps
+	if len(waypoints) >= 1 {
+		if preset == "" {
+			preset = "custom"
+		}
+		if steps <= 0 {
+			steps = 1
+		}
+	} else {
+		if preset == "" || preset == "custom" {
 			preset = "beijing"
 		}
+		p, ok := presetRoutes[preset]
+		if !ok {
+			p = presetRoutes["beijing"]
+			preset = "beijing"
+		}
+		waypoints = append([]Waypoint(nil), p...)
+		if steps <= 0 {
+			steps = 8
+		}
 	}
+	if steps > 20 {
+		steps = 20
+	}
+
+	routePts := interpolateRoute(waypoints, steps)
 
 	m.mu.Lock()
 	if existing, ok := m.runners[phone]; ok {
@@ -155,15 +216,19 @@ func (m *Manager) Start(req StartRequest) (SimStatus, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &simRunner{
 		status: SimStatus{
-			Phone:        phone,
-			PlateNo:      req.PlateNo,
-			RoutePreset:  preset,
-			IntervalMs:   req.IntervalMs,
-			SpeedKmh:     req.SpeedKmh,
-			TriggerAlarm: req.TriggerAlarm,
-			LastLng:      waypoints[0].Lng,
-			LastLat:      waypoints[0].Lat,
-			StartedAt:    time.Now(),
+			Phone:            phone,
+			PlateNo:          strings.TrimSpace(req.PlateNo),
+			RoutePreset:      preset,
+			Waypoints:        append([]Waypoint(nil), waypoints...),
+			InterpolateSteps: steps,
+			IntervalMs:       req.IntervalMs,
+			SpeedKmh:         req.SpeedKmh,
+			TriggerAlarm:     req.TriggerAlarm,
+			Running:          true,
+			TotalPoints:      len(routePts),
+			LastLng:          waypoints[0].Lng,
+			LastLat:          waypoints[0].Lat,
+			StartedAt:        time.Now(),
 		},
 		cancel: cancel,
 		done:   make(chan struct{}),
@@ -171,12 +236,15 @@ func (m *Manager) Start(req StartRequest) (SimStatus, error) {
 	m.runners[phone] = r
 	m.mu.Unlock()
 
-	go m.runLoop(ctx, r, waypoints)
+	go m.runLoop(ctx, r, routePts)
 	return r.status, nil
 }
 
 func (m *Manager) Stop(phone string) bool {
-	p := normalizePhone(phone)
+	p := NormalizePhone(phone)
+	if p == "" {
+		return false
+	}
 	m.mu.Lock()
 	r, ok := m.runners[p]
 	if ok {
@@ -205,6 +273,19 @@ func (m *Manager) StopAll() {
 	}
 }
 
+func (m *Manager) GetStatus(phone string) (SimStatus, bool) {
+	p := NormalizePhone(phone)
+	m.mu.Lock()
+	r, ok := m.runners[p]
+	m.mu.Unlock()
+	if !ok {
+		return SimStatus{}, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.status, true
+}
+
 func (m *Manager) List() []SimStatus {
 	m.mu.Lock()
 	list := make([]*simRunner, 0, len(m.runners))
@@ -222,9 +303,12 @@ func (m *Manager) List() []SimStatus {
 	return out
 }
 
-func (m *Manager) runLoop(ctx context.Context, r *simRunner, waypoints []Waypoint) {
+func (m *Manager) runLoop(ctx context.Context, r *simRunner, routePts []Waypoint) {
 	defer close(r.done)
 	defer func() {
+		r.mu.Lock()
+		r.status.Running = false
+		r.mu.Unlock()
 		m.mu.Lock()
 		if cur, ok := m.runners[r.status.Phone]; ok && cur == r {
 			delete(m.runners, r.status.Phone)
@@ -257,7 +341,7 @@ func (m *Manager) runLoop(ctx context.Context, r *simRunner, waypoints []Waypoin
 		CityID:             101,
 		ManufacturerID:     "YLGPS",
 		TerminalModel:      "YL-SIM-2013",
-		TerminalID:         "SIM" + r.status.Phone[len(r.status.Phone)-4:],
+		TerminalID:         "SIM" + phoneTail(r.status.Phone, 4),
 		PlateColor:         1,
 		LicensePlateNumber: r.status.PlateNo,
 		Version:            consts.JT808Protocol2013,
@@ -276,26 +360,36 @@ func (m *Manager) runLoop(ctx context.Context, r *simRunner, waypoints []Waypoin
 		return
 	}
 
-	// Interpolate smoothly along route
-	routePts := interpolateRoute(waypoints, 8)
 	idx := 0
+	var loops uint64
 	mileage10 := uint32(100)
 	ticker := time.NewTicker(time.Duration(r.status.IntervalMs) * time.Millisecond)
 	defer ticker.Stop()
 
 	sendPoint := func() bool {
-		pt := routePts[idx]
-		nextPt := routePts[(idx+1)%len(routePts)]
-		bearing := calcBearing(pt.Lat, pt.Lng, nextPt.Lat, nextPt.Lng)
-		idx = (idx + 1) % len(routePts)
+		curIdx := idx
+		pt := routePts[curIdx]
+		nextPt := routePts[(curIdx+1)%len(routePts)]
+		bearing := 0
+		if pt.Lng != nextPt.Lng || pt.Lat != nextPt.Lat {
+			bearing = calcBearing(pt.Lat, pt.Lng, nextPt.Lat, nextPt.Lng)
+		}
+		idx = (curIdx + 1) % len(routePts)
 
 		alarmSign := uint32(0)
-		if r.status.TriggerAlarm && idx%5 == 1 {
+		if r.status.TriggerAlarm && (curIdx%5 == 0) {
 			alarmSign = 1 << 1 // overspeed alarm
 		}
 
-		// Status: ACC ON (bit0) + Located (bit1) + GPS (bit18)
+		// Status: ACC ON (bit0) + Located (bit1) + South(bit2)/West(bit3) + GPS (bit18)
 		statusSign := uint32((1 << 0) | (1 << 1) | (1 << 18))
+		if pt.Lat < 0 {
+			statusSign |= 1 << 2
+		}
+		if pt.Lng < 0 {
+			statusSign |= 1 << 3
+		}
+
 		now := time.Now().In(loadCST())
 		item := model.T0x0200LocationItem{
 			AlarmSign:  alarmSign,
@@ -324,9 +418,16 @@ func (m *Manager) runLoop(ctx context.Context, r *simRunner, waypoints []Waypoin
 			return false
 		}
 
+		if idx == 0 {
+			loops++
+		}
+
 		r.mu.Lock()
 		r.lastLoc = item
 		r.status.SentPackets++
+		r.status.CurrentIndex = curIdx + 1
+		r.status.TotalPoints = len(routePts)
+		r.status.LoopCount = loops
 		r.status.LastLng = pt.Lng
 		r.status.LastLat = pt.Lat
 		r.mu.Unlock()
@@ -446,8 +547,10 @@ func (m *Manager) readLoop(ctx context.Context, conn net.Conn, term *terminal.Te
 }
 
 func interpolateRoute(waypoints []Waypoint, stepsPerSeg int) []Waypoint {
-	if len(waypoints) < 2 || stepsPerSeg <= 1 {
-		return waypoints
+	if len(waypoints) <= 1 || stepsPerSeg <= 1 {
+		out := make([]Waypoint, len(waypoints))
+		copy(out, waypoints)
+		return out
 	}
 	out := make([]Waypoint, 0, len(waypoints)*stepsPerSeg)
 	for i := 0; i < len(waypoints)-1; i++ {
